@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101426">
+<title>Block Blast Admin</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--line:#293653;--gold:#f6c453;--muted:#aab6cc;--green:#27c47d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#1b2945,#0b1020 55%);font:15px system-ui,Arial;color:#f5f7fb;min-height:100vh;padding:24px}
+main{max-width:620px;margin:35px auto}.brand{text-align:center;margin-bottom:24px}.brand .mark{font-size:42px}.brand h1{margin:6px 0;color:var(--gold);font-size:26px}.brand p{margin:0;color:var(--muted)}
+.card{background:rgba(21,29,50,.96);border:1px solid var(--line);border-radius:18px;padding:22px;margin:14px 0;box-shadow:0 14px 40px #0005}
+h2{font-size:18px;margin:0 0 16px}label{display:block;color:#dce4f4;font-weight:600;margin:14px 0 7px}input,select{width:100%;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0d1528;color:#fff;font:inherit;outline:none}input:focus,select:focus{border-color:var(--gold)}
+button{border:0;border-radius:10px;padding:13px 17px;font:700 15px system-ui;cursor:pointer;background:var(--gold);color:#17130a;width:100%;margin-top:15px}button.secondary{background:#263550;color:#fff}button.danger{background:#542b38;color:#fff}
+.row{display:flex;align-items:center;justify-content:space-between;gap:15px}.switch{width:58px;height:32px;position:relative;flex:none}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:#46516a;border-radius:30px;cursor:pointer;transition:.2s}.slider:before{content:"";position:absolute;width:24px;height:24px;left:4px;top:4px;background:white;border-radius:50%;transition:.2s}.switch input:checked+.slider{background:var(--green)}.switch input:checked+.slider:before{transform:translateX(26px)}
+small,.hint{color:var(--muted);line-height:1.5}.status{padding:10px 12px;border-radius:9px;background:#0d1528;color:var(--muted);margin-top:12px;word-break:break-word}.hidden{display:none!important}.pill{font-size:12px;color:var(--gold);border:1px solid #66552b;border-radius:30px;padding:4px 9px}
+footer{text-align:center;color:var(--muted);font-size:12px;margin:22px}
+</style>
+</head>
+<body>
+<main>
+<header class="brand"><div class="mark">🧩</div><h1>BLOCK BLAST</h1><p>Private Ads Control Panel</p></header>
+<section id="loginCard" class="card">
+<h2>Admin Login</h2>
+<label for="email">Admin email</label><input id="email" type="email" autocomplete="username" placeholder="Enter admin email">
+<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter password">
+<button id="loginBtn">Login</button><div id="loginStatus" class="status" role="status">Sign in with your admin account.</div>
+</section>
+<section id="dashboard" class="hidden">
+<div class="card">
+<div class="row"><h2>Ads Control</h2><span class="pill">ADMIN</span></div>
+<div class="row"><div><strong>Ads status</strong><br><small>When OFF, the game should not request or show ads.</small></div><label class="switch"><input id="adsEnabled" type="checkbox"><span class="slider"></span></label></div>
+<label for="adProvider">Ad network</label><select id="adProvider"><option value="none">Not selected yet</option><option value="adsterra">Adsterra</option><option value="adsense">Google AdSense</option><option value="other">Other network</option></select>
+<label for="adFormat">Ad format</label><select id="adFormat"><option value="banner">Banner</option><option value="interstitial">Interstitial</option><option value="both">Banner + Interstitial</option><option value="popunder">Popunder</option></select>
+<label for="adCode">Ad code / script (optional)</label><input id="adCode" type="text" placeholder="Add ad network code later">
+<p class="hint">Settings are stored in Firebase Realtime Database. The game must be connected to this same database and have internet access to read them.</p>
+<button id="saveBtn">Save Ad Settings</button>
+<div id="saveStatus" class="status" role="status">Loading settings…</div>
+<button id="logoutBtn" class="secondary">Logout</button>
+</div>
+</section>
+<footer>Block Blast Admin · Separate from SK ESPORTS</footer>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+ apiKey: "AIzaSyAGNYlTFewQBT6EirjLIZGOdMoM0mbji7c",
+ authDomain: "block-blast-control.firebaseapp.com",
+ databaseURL: "https://block-blast-control-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId: "block-blast-control",
+ storageBucket: "block-blast-control.firebasestorage.app",
+ messagingSenderId: "137655631889",
+ appId: "1:137655631889:web:3a6d603c14229232bf31b0"
+};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(), db=firebase.database();
+const $=id=>document.getElementById(id);
+$('loginBtn').addEventListener('click',async()=>{
+ $('loginStatus').textContent='Signing in…';
+ try{await auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value);$('password').value='';}
+ catch(e){$('loginStatus').textContent=e.message;}
+});
+$('logoutBtn').addEventListener('click',()=>auth.signOut());
+auth.onAuthStateChanged(async user=>{
+ $('loginCard').classList.toggle('hidden',!!user);
+ $('dashboard').classList.toggle('hidden',!user);
+ if(!user){$('loginStatus').textContent='Sign in with your admin account.';return;}
+ $('saveStatus').textContent='Loading settings…';
+ try{
+  const snap=await db.ref('ads').once('value'),v=snap.val()||{};
+  $('adsEnabled').checked=v.enabled===true;
+  $('adProvider').value=v.provider||'none';
+  $('adFormat').value=v.format||'banner';
+  $('adCode').value=v.code||'';
+  $('saveStatus').textContent=snap.exists()?'Current settings loaded.':'No settings saved yet. Ads are OFF by default.';
+ }catch(e){$('saveStatus').textContent='Could not load settings: '+e.message;}
+});
+$('saveBtn').addEventListener('click',async()=>{
+ const user=auth.currentUser;if(!user){$('saveStatus').textContent='Please login first.';return;}
+ $('saveBtn').disabled=true;$('saveStatus').textContent='Saving…';
+ const settings={enabled:$('adsEnabled').checked,provider:$('adProvider').value,format:$('adFormat').value,code:$('adCode').value.trim(),updatedAt:firebase.database.ServerValue.TIMESTAMP};
+ try{await db.ref('ads').set(settings);$('saveStatus').textContent='Saved successfully. Game will read these settings when online.';}
+ catch(e){$('saveStatus').textContent='Save failed: '+e.message;}
+ finally{$('saveBtn').disabled=false;}
+});
+</script>
+</body>
+</html>
