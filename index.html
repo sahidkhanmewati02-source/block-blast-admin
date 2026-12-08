@@ -38,6 +38,18 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:22px}
 <div id="saveStatus" class="status" role="status">Loading settings…</div>
 <button id="logoutBtn" class="secondary">Logout</button>
 </div>
+<div class="card">
+<div class="row"><h2>More Games Manager</h2><span class="pill">ADMIN</span></div>
+<p class="hint">Yahan add kiye gaye games app ke Home Screen par More Games mein dikhai denge.</p>
+<label for="gameName">Game name</label><input id="gameName" type="text" maxlength="60" placeholder="e.g. Puzzle Game">
+<label for="gameImage">Game icon / image URL (optional)</label><input id="gameImage" type="url" placeholder="https://example.com/icon.png">
+<label for="gameUrl">Game link (HTTPS)</label><input id="gameUrl" type="url" placeholder="https://example.com/game">
+<label for="gameDescription">Short description (optional)</label><input id="gameDescription" type="text" maxlength="120" placeholder="Short game details">
+<button id="saveGameBtn">Add Game</button>
+<button id="cancelGameEditBtn" class="secondary hidden" type="button">Cancel Edit</button>
+<div id="gamesStatus" class="status" role="status">Login to manage games.</div>
+<div id="gamesList"></div>
+</div>
 </section>
 <footer>Block Blast Admin · Separate from SK ESPORTS</footer>
 </main>
@@ -57,6 +69,31 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(), db=firebase.database();
 const $=id=>document.getElementById(id);
+let editingGameKey=null;
+function resetGameForm(){
+ editingGameKey=null;$('gameName').value='';$('gameImage').value='';$('gameUrl').value='';$('gameDescription').value='';
+ $('saveGameBtn').textContent='Add Game';$('cancelGameEditBtn').classList.add('hidden');
+}
+function renderGames(data){
+ const root=$('gamesList');root.replaceChildren();
+ const entries=data&&typeof data==='object'?Object.entries(data):[];
+ if(!entries.length){root.innerHTML='<p class="hint">Abhi koi game add nahi hai.</p>';return;}
+ entries.forEach(([key,game])=>{
+  if(!game||typeof game!=='object')return;
+  const row=document.createElement('div');row.className='status';row.style.marginTop='10px';
+  const title=document.createElement('strong');title.textContent=game.name||'Unnamed game';row.appendChild(title);
+  const link=document.createElement('p');link.className='hint';link.textContent=game.url||'';row.appendChild(link);
+  const edit=document.createElement('button');edit.className='secondary';edit.type='button';edit.textContent='Edit';
+  edit.addEventListener('click',()=>{editingGameKey=key;$('gameName').value=game.name||'';$('gameImage').value=game.image||'';$('gameUrl').value=game.url||'';$('gameDescription').value=game.description||'';$('saveGameBtn').textContent='Update Game';$('cancelGameEditBtn').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});});
+  const del=document.createElement('button');del.className='danger';del.type='button';del.textContent='Delete';
+  del.addEventListener('click',async()=>{if(!confirm('Delete '+(game.name||'this game')+'?'))return;try{await db.ref('moreGames/'+key).remove();$('gamesStatus').textContent='Game deleted.';loadGames();}catch(e){$('gamesStatus').textContent='Delete failed: '+e.message;}});
+  row.append(edit,del);root.appendChild(row);
+ });
+}
+async function loadGames(){
+ try{const snap=await db.ref('moreGames').once('value');renderGames(snap.val());$('gamesStatus').textContent='Games loaded.';}
+ catch(e){$('gamesStatus').textContent='Could not load games: '+e.message;}
+}
 $('loginBtn').addEventListener('click',async()=>{
  $('loginStatus').textContent='Signing in…';
  try{await auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value);$('password').value='';}
@@ -70,6 +107,7 @@ auth.onAuthStateChanged(async user=>{
  $('saveStatus').textContent='Loading settings…';
  try{
   const snap=await db.ref('ads').once('value'),v=snap.val()||{};
+  await loadGames();
   $('adsEnabled').checked=v.enabled===true;
   $('adProvider').value=v.provider||'none';
   $('adFormat').value=v.format||'banner';
@@ -77,6 +115,21 @@ auth.onAuthStateChanged(async user=>{
   $('saveStatus').textContent=snap.exists()?'Current settings loaded.':'No settings saved yet. Ads are OFF by default.';
  }catch(e){$('saveStatus').textContent='Could not load settings: '+e.message;}
 });
+$('saveGameBtn').addEventListener('click',async()=>{
+ const user=auth.currentUser;if(!user){$('gamesStatus').textContent='Please login first.';return;}
+ const name=$('gameName').value.trim(),url=$('gameUrl').value.trim(),image=$('gameImage').value.trim(),description=$('gameDescription').value.trim();
+ if(!name||!/^https:\/\//i.test(url)){ $('gamesStatus').textContent='Game name aur valid HTTPS game link zaroori hai.';return; }
+ if(image&&!/^https:\/\//i.test(image)){ $('gamesStatus').textContent='Image URL HTTPS honi chahiye.';return; }
+ const game={name,url,image,description,enabled:true,updatedAt:firebase.database.ServerValue.TIMESTAMP};
+ $('saveGameBtn').disabled=true;$('gamesStatus').textContent='Saving game…';
+ try{
+  if(editingGameKey)await db.ref('moreGames/'+editingGameKey).update(game);
+  else await db.ref('moreGames').push().set(game);
+  resetGameForm();$('gamesStatus').textContent='Game saved successfully.';await loadGames();
+ }catch(e){$('gamesStatus').textContent='Save failed: '+e.message;}
+ finally{$('saveGameBtn').disabled=false;}
+});
+$('cancelGameEditBtn').addEventListener('click',resetGameForm);
 $('saveBtn').addEventListener('click',async()=>{
  const user=auth.currentUser;if(!user){$('saveStatus').textContent='Please login first.';return;}
  $('saveBtn').disabled=true;$('saveStatus').textContent='Saving…';
