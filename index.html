@@ -55,7 +55,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:22px}
 </main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>\n<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const firebaseConfig = {
  apiKey: "AIzaSyAGNYlTFewQBT6EirjLIZGOdMoM0mbji7c",
@@ -67,7 +67,7 @@ const firebaseConfig = {
  appId: "1:137655631889:web:3a6d603c14229232bf31b0"
 };
 firebase.initializeApp(firebaseConfig);
-const auth=firebase.auth(), db=firebase.database();
+const auth=firebase.auth(), db=firebase.database(), storage=firebase.storage();
 const $=id=>document.getElementById(id);
 let editingGameKey=null;
 function resetGameForm(){
@@ -129,7 +129,47 @@ $('saveGameBtn').addEventListener('click',async()=>{
  }catch(e){$('gamesStatus').textContent='Save failed: '+e.message;}
  finally{$('saveGameBtn').disabled=false;}
 });
-$('cancelGameEditBtn').addEventListener('click',resetGameForm);
+$('cancelGameEditBtn').addEventListener('click',resetGameForm);\n
+$('saveLinksBtn').addEventListener('click',async()=>{
+ if(!auth.currentUser){$('linksStatus').textContent='Please login first.';return;}
+ const youtube=$('youtubeLink').value.trim(),telegram=$('telegramLink').value.trim();
+ if((youtube&&!/^https:\/\//i.test(youtube))||(telegram&&!/^https:\/\//i.test(telegram))){$('linksStatus').textContent='Only valid HTTPS links allowed.';return;}
+ $('saveLinksBtn').disabled=true;
+ try{await db.ref('socialLinks').set({youtube,telegram,updatedAt:firebase.database.ServerValue.TIMESTAMP});$('linksStatus').textContent='Links saved.';}
+ catch(e){$('linksStatus').textContent='Save failed: '+e.message;}
+ finally{$('saveLinksBtn').disabled=false;}
+});
+$('uploadZipBtn').addEventListener('click',async()=>{
+ const file=$('gameZip').files[0],name=$('zipGameName').value.trim(),description=$('zipGameDescription').value.trim(),image=$('zipGameImage').value.trim();
+ if(!auth.currentUser){$('zipStatus').textContent='Please login first.';return;}
+ if(!file||!name){$('zipStatus').textContent='Game name aur ZIP file select karo.';return;}
+ if(!file.name.toLowerCase().endsWith('.zip')){$('zipStatus').textContent='Please select a ZIP file.';return;}
+ if(image&&!/^https:\/\//i.test(image)){$('zipStatus').textContent='Icon URL must use HTTPS.';return;}
+ $('uploadZipBtn').disabled=true;$('zipStatus').textContent='Checking ZIP…';
+ try{
+  const zip=await JSZip.loadAsync(file);
+  const files=Object.values(zip.files).filter(x=>!x.dir);
+  if(!files.some(x=>x.name==='index.html'||x.name.endsWith('/index.html')))throw new Error('ZIP ke root ya first folder mein index.html zaroori hai.');
+  const key=db.ref('moreGames').push().key,base='games/'+key+'/';
+  let done=0;
+  for(const entry of files){
+   const blob=await entry.async('blob');
+   const safePath=entry.name.split('/').filter(p=>p&&p!=='.'&&p!=='..').join('/');
+   if(!safePath)continue;
+   await storage.ref(base+safePath).put(blob,{contentType:blob.type||'application/octet-stream'});
+   done++;$('zipStatus').textContent='Uploading files… '+done+'/'+files.length;
+  }
+  const indexEntry=files.find(x=>x.name==='index.html')||files.find(x=>x.name.endsWith('/index.html'));
+  const indexPath=indexEntry.name.split('/').filter(p=>p&&p!=='.'&&p!=='..').join('/');
+  const indexUrl=await storage.ref(base+indexPath).getDownloadURL();
+  await db.ref('moreGames/'+key).set({name,description,image,url:indexUrl,zip:true,storageBase:base,indexPath,enabled:true,updatedAt:firebase.database.ServerValue.TIMESTAMP});
+  $('zipStatus').textContent='ZIP uploaded. Game More Games mein add ho gaya.';
+  $('zipGameName').value='';$('zipGameDescription').value='';$('zipGameImage').value='';$('gameZip').value='';
+  await loadGames();
+ }catch(e){$('zipStatus').textContent='Upload failed: '+e.message;}
+ finally{$('uploadZipBtn').disabled=false;}
+});
+
 $('saveBtn').addEventListener('click',async()=>{
  const user=auth.currentUser;if(!user){$('saveStatus').textContent='Please login first.';return;}
  $('saveBtn').disabled=true;$('saveStatus').textContent='Saving…';
