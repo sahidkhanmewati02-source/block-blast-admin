@@ -39,6 +39,21 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:22px}
 <button id="logoutBtn" class="secondary">Logout</button>
 </div>
 <div class="card">
+<div class="row"><h2>Home Social Links</h2><span class="pill">ADMIN</span></div>
+<label for="youtubeLink">YouTube URL</label><input id="youtubeLink" type="url" placeholder="https://youtube.com/@yourchannel">
+<label for="telegramLink">Telegram URL</label><input id="telegramLink" type="url" placeholder="https://t.me/yourchannel">
+<button id="saveLinksBtn">Save Social Links</button><div id="linksStatus" class="status">Links load after login.</div>
+</div>
+<div class="card">
+<div class="row"><h2>Upload Game ZIP</h2><span class="pill">ADMIN</span></div>
+<p class="hint">ZIP ke andar game ki index.html file honi chahiye. Files Firebase Storage par upload hongi aur game More Games mein add hoga.</p>
+<label for="zipGameName">Game name</label><input id="zipGameName" maxlength="60" placeholder="Game name">
+<label for="zipGameDescription">Description (optional)</label><input id="zipGameDescription" maxlength="120" placeholder="Short description">
+<label for="zipGameImage">Icon URL (optional)</label><input id="zipGameImage" type="url" placeholder="https://example.com/icon.png">
+<label for="gameZip">Game ZIP file</label><input id="gameZip" type="file" accept=".zip,application/zip">
+<button id="uploadZipBtn">Upload ZIP &amp; Add Game</button><div id="zipStatus" class="status">Choose a ZIP file.</div>
+</div>
+<div class="card">
 <div class="row"><h2>More Games Manager</h2><span class="pill">ADMIN</span></div>
 <p class="hint">Yahan add kiye gaye games app ke Home Screen par More Games mein dikhai denge.</p>
 <label for="gameName">Game name</label><input id="gameName" type="text" maxlength="60" placeholder="e.g. Puzzle Game">
@@ -56,7 +71,8 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:22px}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const firebaseConfig = {
  apiKey: "AIzaSyAGNYlTFewQBT6EirjLIZGOdMoM0mbji7c",
@@ -109,6 +125,7 @@ auth.onAuthStateChanged(async user=>{
  try{
   const snap=await db.ref('ads').once('value'),v=snap.val()||{};
   await loadGames();
+  await loadSocialLinks();
   $('adsEnabled').checked=v.enabled===true;
   $('adProvider').value=v.provider||'none';
   $('adFormat').value=v.format||'banner';
@@ -132,7 +149,26 @@ $('saveGameBtn').addEventListener('click',async()=>{
 });
 $('cancelGameEditBtn').addEventListener('click',resetGameForm);
 
-// Optional social/ZIP controls are not present in this admin UI; omit their handlers.
+$('saveLinksBtn').addEventListener('click',async()=>{
+ if(!auth.currentUser){$('linksStatus').textContent='Please login first.';return;}
+ const youtube=$('youtubeLink').value.trim(),telegram=$('telegramLink').value.trim();
+ for(const u of [youtube,telegram])if(u&&!/^https:\/\//i.test(u)){$('linksStatus').textContent='Links must use HTTPS.';return;}
+ try{await db.ref('socialLinks').set({youtube,telegram,updatedAt:firebase.database.ServerValue.TIMESTAMP});$('linksStatus').textContent='Social links saved.';}
+ catch(e){$('linksStatus').textContent='Save failed: '+e.message;}
+});
+async function loadSocialLinks(){try{const s=await db.ref('socialLinks').once('value'),v=s.val()||{};$('youtubeLink').value=v.youtube||'';$('telegramLink').value=v.telegram||'';$('linksStatus').textContent='Social links loaded.';}catch(e){$('linksStatus').textContent='Could not load links: '+e.message;}}
+$('uploadZipBtn').addEventListener('click',async()=>{
+ const user=auth.currentUser,file=$('gameZip').files[0],name=$('zipGameName').value.trim();
+ if(!user){$('zipStatus').textContent='Please login first.';return;}if(!file||!name){$('zipStatus').textContent='Game name and ZIP file are required.';return;}
+ $('uploadZipBtn').disabled=true;
+ try{ $('zipStatus').textContent='Reading ZIP…';const zip=await JSZip.loadAsync(file),files=Object.values(zip.files).filter(f=>!f.dir);
+ const index=files.find(f=>f.name.split('/').pop().toLowerCase()==='index.html');if(!index)throw new Error('ZIP mein index.html nahi mili.');
+ let mainUrl='';const folder='uploaded-games/'+Date.now()+'/';for(let i=0;i<files.length;i++){const f=files[i],blob=await f.async('blob'),ref=storage.ref(folder+f.name);await ref.put(blob);if(f.name===index.name)mainUrl=await ref.getDownloadURL();$('zipStatus').textContent='Uploading '+(i+1)+'/'+files.length+'…';}
+ if(!mainUrl)throw new Error('index.html upload failed.');
+ await db.ref('moreGames').push().set({name,url:mainUrl,image:$('zipGameImage').value.trim(),description:$('zipGameDescription').value.trim(),enabled:true,zipUploaded:true,updatedAt:firebase.database.ServerValue.TIMESTAMP});
+ $('zipStatus').textContent='ZIP uploaded and game added. Relative asset paths may require compatible hosting.';$('gameZip').value='';$('zipGameName').value='';$('zipGameDescription').value='';await loadGames();
+ }catch(e){$('zipStatus').textContent='Upload failed: '+e.message;}finally{$('uploadZipBtn').disabled=false;}
+});
 $('saveBtn').addEventListener('click',async()=>{
  const user=auth.currentUser;if(!user){$('saveStatus').textContent='Please login first.';return;}
  $('saveBtn').disabled=true;$('saveStatus').textContent='Saving…';
